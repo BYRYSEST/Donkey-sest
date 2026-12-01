@@ -361,6 +361,44 @@ window.addEventListener('keydown', function (e) {
 window.addEventListener('keyup', function (e) { teclas[nomeTecla(e)] = false; });
 window.addEventListener('blur', function () { for (const k in teclas) teclas[k] = false; soltarTodosBotoes(); });
 
+// ---------- Controle (PlayStation / Xbox) ----------
+// O navegador entende os dois controles do mesmo jeito: o botão de baixo (X no PlayStation, A no Xbox) é o botão 0.
+// Analógico esquerdo ou direcional (setinhas do controle): anda para os lados e sobe/desce escadas.
+const controle = { esq: false, dir: false, cima: false, baixo: false, ligado: false };
+let botoesAntes = {};                      // para saber quando um botão acabou de ser apertado
+let direcaoAntes = { cima: false, baixo: false };
+function lerControle() {
+  let gp = null;
+  try {
+    const lista = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const g of lista) if (g && g.connected) { gp = g; break; }
+  } catch (err) {}
+  controle.ligado = !!gp;
+  if (!gp) { controle.esq = controle.dir = controle.cima = controle.baixo = false; botoesAntes = {}; return; }
+  const bt = function (i) { return !!(gp.buttons[i] && gp.buttons[i].pressed); };
+  const eixoX = gp.axes[0] || 0, eixoY = gp.axes[1] || 0;
+  controle.esq = eixoX < -0.45 || bt(14);
+  controle.dir = eixoX > 0.45 || bt(15);
+  controle.cima = eixoY < -0.45 || bt(12);
+  controle.baixo = eixoY > 0.45 || bt(13);
+  const apertou = function (i) { const v = bt(i) && !botoesAntes[i]; return v; };
+  const x = apertou(0), start = apertou(9);          // X (PlayStation) ou A (Xbox) / Options ou Menu
+  const subiu = controle.cima && !direcaoAntes.cima, desceu = controle.baixo && !direcaoAntes.baixo;
+  if (pausado) {                                      // menu de pausa
+    if (subiu) opcaoPausa = 0; else if (desceu) opcaoPausa = 1;
+    if (x) escolherPausa(opcaoPausa); else if (start) continuar();
+  } else if (estado === 'jogo') {
+    if (x) pedidoPulo = true;                         // X = pular
+    else if (start) pausar();
+  } else if (estado === 'dificuldade') {              // escolher a dificuldade com o controle
+    if (subiu) opcaoNivel = Math.max(0, opcaoNivel - 1);
+    else if (desceu) opcaoNivel = Math.min(2, opcaoNivel + 1);
+    if (x || start) comecar(opcaoNivel);
+  } else if (x || start) iniciar();
+  for (let i = 0; i < 16; i++) botoesAntes[i] = bt(i);
+  direcaoAntes.cima = controle.cima; direcaoAntes.baixo = controle.baixo;
+}
+
 // Toque / mouse: arrastar anda e sobe; toque rápido pula
 tela.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 tela.addEventListener('pointerdown', function (e) {
@@ -458,10 +496,10 @@ function jogarBarril() {
 function atualizarJogador(dt) {
   const j = jogador;
   // setas e WASD fazem a mesma coisa
-  const esq = teclas['ArrowLeft'] || teclas['KeyA'] || toque.esq || botoes.esq;
-  const dir = teclas['ArrowRight'] || teclas['KeyD'] || toque.dir || botoes.dir;
-  const cima = teclas['ArrowUp'] || teclas['KeyW'] || toque.cima || botoes.cima;
-  const baixo = teclas['ArrowDown'] || teclas['KeyS'] || toque.baixo || botoes.baixo;
+  const esq = teclas['ArrowLeft'] || teclas['KeyA'] || toque.esq || botoes.esq || controle.esq;
+  const dir = teclas['ArrowRight'] || teclas['KeyD'] || toque.dir || botoes.dir || controle.dir;
+  const cima = teclas['ArrowUp'] || teclas['KeyW'] || toque.cima || botoes.cima || controle.cima;
+  const baixo = teclas['ArrowDown'] || teclas['KeyS'] || toque.baixo || botoes.baixo || controle.baixo;
 
   if (j.estado === 'chao') {
     // andar para os lados
@@ -1455,6 +1493,7 @@ function desenharTelas() {
     texto('A cada 15 s o macaco enfurece!', 180, 440, 13, '#ff8a5c');
     texto('Pegue o coração: +1 vida', 180, 462, 13, '#ff6b7a');
     texto('Pause: botão ou tecla P', 180, 484, 13, '#9fb3d9');
+    texto(controle.ligado ? 'Controle ligado: X pula · analógico anda e sobe' : 'Controle PS/Xbox: X pula · analógico anda e sobe', 180, 506, 12, controle.ligado ? '#7dff9a' : '#9fb3d9');
     if (piscar) texto('TOQUE OU ESPAÇO PARA ESCOLHER', 180, 545, 16, '#ffd400');
   } else if (estado === 'dificuldade') {
     painel(150, 400);
@@ -1588,6 +1627,7 @@ let ultimo = performance.now();
 function quadro(agora) {
   const dt = Math.min(0.05, (agora - ultimo) / 1000);
   ultimo = agora;
+  lerControle();                     // lê o controle de PlayStation / Xbox, se houver
   if (!pausado) relogio += dt;       // pausado: as animações também param
   atualizar(dt);
   desenhar();
